@@ -1,0 +1,322 @@
+# ---------------------------------------------------------------
+# Required
+# ---------------------------------------------------------------
+
+variable "ssh_keys" {
+  type        = list(string)
+  description = "Hetzner Cloud SSH key names (or IDs) to install on the server. At least one is required so cloud-init / bootstrap can reach the host."
+  validation {
+    condition     = length(var.ssh_keys) > 0
+    error_message = "ssh_keys must contain at least one key."
+  }
+}
+
+# ---------------------------------------------------------------
+# Naming + placement
+# ---------------------------------------------------------------
+
+variable "name" {
+  type        = string
+  description = "Server name. When empty, defaults to 'rune-<environment>'. Also used as the prefix for the firewall ('<name>-fw') and the default bootstrap CLI context name. The hcloud-volume driver matches the Rune node's hostname against this server name on attach, so don't override it out-of-band."
+  default     = ""
+}
+
+variable "environment" {
+  type        = string
+  description = "Environment label used in the server name and labels (e.g. 'dev', 'prod')."
+  default     = "dev"
+}
+
+variable "location" {
+  type        = string
+  description = "Hetzner Cloud location (e.g. 'nbg1', 'fsn1', 'hel1', 'ash', 'hil', 'sin'). Mutually exclusive with var.datacenter."
+  default     = "nbg1"
+}
+
+variable "datacenter" {
+  type        = string
+  description = "Hetzner Cloud datacenter (e.g. 'nbg1-dc3'). When set, overrides var.location. Most users want location."
+  default     = ""
+}
+
+variable "server_type" {
+  type        = string
+  description = "Hetzner Cloud server type. Edge nodes terminating ACME-signed traffic should be at least cx22 (2 vCPU / 4 GB)."
+  default     = "cx22"
+}
+
+variable "image" {
+  type        = string
+  description = "Base image. Tested on Ubuntu 24.04 LTS; older Debian/Ubuntu releases may work but are unsupported."
+  default     = "ubuntu-24.04"
+}
+
+variable "labels" {
+  type        = map(string)
+  description = "Extra Hetzner labels. The module always adds 'rune = true' and 'rune-environment = <environment>'."
+  default     = {}
+}
+
+# ---------------------------------------------------------------
+# Server features
+# ---------------------------------------------------------------
+
+variable "enable_backups" {
+  type        = bool
+  description = "Enable weekly Hetzner server backups (adds 20% to the server cost)."
+  default     = false
+}
+
+variable "enable_ipv6" {
+  type        = bool
+  description = "Enable IPv6 on the primary interface."
+  default     = true
+}
+
+# ---------------------------------------------------------------
+# Firewall
+# ---------------------------------------------------------------
+
+variable "create_firewall" {
+  type        = bool
+  description = "Create a Hetzner Cloud firewall in front of the server. Disable if you manage firewalls externally."
+  default     = true
+}
+
+variable "ssh_allowed_cidrs" {
+  type        = list(string)
+  description = "CIDR blocks allowed to reach SSH (port 22). Tighten in production."
+  default     = ["0.0.0.0/0", "::/0"]
+}
+
+variable "api_allowed_cidrs" {
+  type        = list(string)
+  description = "CIDR blocks allowed to reach the rune gRPC + HTTP API ports."
+  default     = ["0.0.0.0/0", "::/0"]
+}
+
+variable "ingress_allowed_cidrs" {
+  type        = list(string)
+  description = "CIDR blocks allowed to reach :80 and :443 when node_role = 'edge'. Public by default since edge nodes terminate user traffic."
+  default     = ["0.0.0.0/0", "::/0"]
+}
+
+variable "extra_inbound_tcp_ports" {
+  type        = list(number)
+  description = "Additional TCP ports to open inbound (gated by api_allowed_cidrs). Useful while you stand up apps before they sit behind the edge ingress."
+  default     = []
+}
+
+# ---------------------------------------------------------------
+# Rune installation
+# ---------------------------------------------------------------
+
+variable "rune_version" {
+  type        = string
+  description = "Rune release tag passed to install-server.sh on first boot (e.g. 'v0.0.1-dev.46'). The server ignores user_data changes after creation (see lifecycle block in main.tf), so bumping this variable affects fresh servers only — for in-place upgrades on an existing server, run scripts/upgrade-server.sh from the rune repo over SSH."
+  default     = "v0.0.1-dev.46"
+}
+
+# ---------------------------------------------------------------
+# Rune runtime config (rendered into /etc/rune/runefile.toml)
+# ---------------------------------------------------------------
+
+variable "node_role" {
+  type        = string
+  description = "Rune node role. 'edge' nodes bind :80/:443 and run the ACME orchestrator; 'worker' nodes only run services."
+  default     = "edge"
+  validation {
+    condition     = contains(["edge", "worker"], var.node_role)
+    error_message = "node_role must be 'edge' or 'worker'."
+  }
+}
+
+variable "grpc_port" {
+  type        = number
+  description = "Port for the rune gRPC API."
+  default     = 7863
+}
+
+variable "http_port" {
+  type        = number
+  description = "Port for the rune HTTP API."
+  default     = 7861
+}
+
+variable "cluster_cidr" {
+  type        = string
+  description = "Cluster CIDR used by the rune networking layer for service IPs."
+  default     = "10.96.0.0/16"
+}
+
+variable "log_level" {
+  type        = string
+  description = "Log level (debug, info, warn, error)."
+  default     = "info"
+}
+
+variable "log_format" {
+  type        = string
+  description = "Log format (text or json)."
+  default     = "text"
+}
+
+variable "metrics_addr" {
+  type        = string
+  description = "Address for the Prometheus metrics endpoint. Default binds to loopback only; expose by setting to ':9100' AND opening the port via extra_inbound_tcp_ports."
+  default     = "127.0.0.1:9100"
+}
+
+variable "acme_email" {
+  type        = string
+  description = "Contact email for Let's Encrypt account registration. Required when node_role = 'edge' and you intend to use tls.mode = auto/acme on services."
+  default     = ""
+  validation {
+    condition     = var.acme_email == "" || can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.acme_email))
+    error_message = "acme_email must be a valid email address or empty."
+  }
+}
+
+# ---------------------------------------------------------------
+# Docker registry credentials (rendered into [[docker.registries]])
+# Shape mirrors terraform-digitalocean-rune; see that module's
+# variables.tf for the long-form documentation of each shape.
+# ---------------------------------------------------------------
+
+variable "docker_registries" {
+  type = list(object({
+    name      = string
+    registry  = string
+    auth_type = optional(string, "basic")
+    username  = optional(string, "")
+    password  = optional(string, "")
+    token     = optional(string, "")
+    region    = optional(string, "")
+
+    from_secret           = optional(string, "")
+    from_secret_namespace = optional(string, "")
+    bootstrap             = optional(bool, false)
+    manage                = optional(string, "")
+    immutable             = optional(bool, false)
+    data                  = optional(map(string), {})
+  }))
+  description = "Private Docker registries rendered into [[docker.registries]] in runefile.toml. Three shapes: (1) from_secret reference to an externally-managed Rune Secret — runed infers auth_type from the secret's keys; (2) from_secret + bootstrap = true + data = { ... } — runed creates/updates the secret on first start using env-expanded values supplied via var.runed_environment; (3) inline username/password/token rendered as plaintext into the runefile (demo use only)."
+  default     = []
+  sensitive   = true
+  validation {
+    condition = alltrue([
+      for r in var.docker_registries : contains(["basic", "token", "ecr"], r.auth_type)
+    ])
+    error_message = "Each docker_registries[*].auth_type must be 'basic', 'token', or 'ecr'."
+  }
+  validation {
+    condition = alltrue([
+      for r in var.docker_registries :
+      r.auth_type != "basic" || r.from_secret != "" || (r.username != "" && r.password != "")
+    ])
+    error_message = "docker_registries entries with auth_type = 'basic' require either from_secret or both username and password."
+  }
+  validation {
+    condition = alltrue([
+      for r in var.docker_registries :
+      r.auth_type != "token" || r.from_secret != "" || r.token != ""
+    ])
+    error_message = "docker_registries entries with auth_type = 'token' require either from_secret or a non-empty token."
+  }
+  validation {
+    condition = alltrue([
+      for r in var.docker_registries :
+      r.auth_type != "ecr" || r.region != ""
+    ])
+    error_message = "docker_registries entries with auth_type = 'ecr' require an AWS region."
+  }
+  validation {
+    condition = alltrue([
+      for r in var.docker_registries :
+      r.manage == "" || contains(["create", "update", "ignore"], r.manage)
+    ])
+    error_message = "docker_registries[*].manage must be one of 'create', 'update', 'ignore' (or empty for the default)."
+  }
+  validation {
+    condition = alltrue([
+      for r in var.docker_registries :
+      !r.bootstrap || (r.from_secret != "" && length(r.data) > 0)
+    ])
+    error_message = "docker_registries entries with bootstrap = true require both from_secret and a non-empty data map."
+  }
+  validation {
+    condition = alltrue([
+      for r in var.docker_registries :
+      r.from_secret != "" || r.from_secret_namespace == ""
+    ])
+    error_message = "docker_registries[*].from_secret_namespace can only be set when from_secret is also set."
+  }
+  validation {
+    condition = alltrue([
+      for r in var.docker_registries :
+      r.from_secret == "" || (r.username == "" && r.password == "" && r.token == "")
+    ])
+    error_message = "docker_registries entries with from_secret set must NOT also set username/password/token — credentials live inside the Rune Secret. Use the data map (with bootstrap = true) to seed the secret instead."
+  }
+  validation {
+    condition = alltrue([
+      for r in var.docker_registries :
+      length(r.data) == 0 || r.bootstrap
+    ])
+    error_message = "docker_registries[*].data is the bootstrap seed for fromSecret creation and is ignored at runtime. Set bootstrap = true if you want runed to create/update the secret, otherwise drop the data block and create the secret out-of-band with `rune cast secret`."
+  }
+}
+
+variable "runed_environment" {
+  type        = map(string)
+  description = "Environment variables exported to the runed process via /etc/rune/runed.env (referenced by the systemd unit's EnvironmentFile). Use for secrets consumed by runefile bootstrap blocks (e.g. GHCR_PAT for a registry's bootstrap data map). Pass via TF_VAR_runed_environment or a sensitive tfvars file; values are written to the server's filesystem with mode 0600."
+  default     = {}
+  sensitive   = true
+}
+
+# ---------------------------------------------------------------
+# Optional in-module bootstrap
+# ---------------------------------------------------------------
+
+variable "bootstrap" {
+  type        = bool
+  description = "When true, the module SSHes into the server after cloud-init finishes, runs `rune admin bootstrap`, copies the token to local disk, and outputs a `rune login` command."
+  default     = false
+}
+
+variable "bootstrap_ssh_user" {
+  type        = string
+  description = "SSH user for the bootstrap step. Hetzner Ubuntu images use 'root'."
+  default     = "root"
+}
+
+variable "bootstrap_ssh_private_key" {
+  type        = string
+  description = "PEM-encoded SSH private key matching one of ssh_keys. Sensitive. Required when bootstrap = true."
+  default     = ""
+  sensitive   = true
+}
+
+variable "bootstrap_token_path" {
+  type        = string
+  description = "Local path where the bootstrap admin token is written. Relative paths resolve against the consuming Terraform working directory."
+  default     = "rune-admin.token"
+}
+
+variable "bootstrap_namespace" {
+  type        = string
+  description = "Default namespace baked into the emitted `rune login` command."
+  default     = "default"
+}
+
+variable "bootstrap_context_name" {
+  type        = string
+  description = "CLI context name used in the emitted `rune login` command. Defaults to the server name when unset."
+  default     = ""
+}
+
+variable "bootstrap_wait_timeout" {
+  type        = string
+  description = "How long to wait for the runed gRPC port to come up before bootstrapping. Format: '<n>m' or '<n>s'."
+  default     = "10m"
+}

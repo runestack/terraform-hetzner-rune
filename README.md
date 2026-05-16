@@ -1,0 +1,175 @@
+# terraform-hetzner-rune
+
+Provision a [Rune](https://github.com/runestack/rune) node on
+Hetzner Cloud: server, firewall, cloud-init installation, and an
+optional one-shot admin bootstrap.
+
+> Open-source Terraform module. Tracks Rune releases under
+> `var.rune_version`.
+
+## Features
+
+- **Single-server** provisioning with sensible defaults
+  (Ubuntu 24.04, `cx22`, `nbg1`).
+- **Cloud-init** runs the upstream `install-server.sh`, pins to a
+  specific `runed` version, and writes a templated
+  `runefile.toml`.
+- **Edge or worker** role via `var.node_role`. Edge nodes bind
+  :80/:443, open them in the firewall, and run the ACME
+  orchestrator for `tls.mode = auto` services.
+- **Optional bootstrap** (`var.bootstrap = true`) that waits for
+  the gRPC port, runs `rune admin bootstrap`, copies the token
+  locally, and emits a ready-to-paste `rune login` command as an
+  output.
+- **Hetzner Cloud volumes** can be attached as Rune `Volume`
+  resources via the `hcloud-volume` storage driver — see
+  [Hetzner Cloud volumes](#hetzner-cloud-volumes) below.
+
+## Quick start
+
+```hcl
+module "rune" {
+  source  = "runestack/rune/hcloud"
+  version = "0.0.1"
+
+  ssh_keys = ["my-laptop"]
+
+  node_role  = "edge"
+  acme_email = "ops@example.com"
+}
+
+output "ip" {
+  value = module.rune.ipv4_address
+}
+```
+
+```bash
+export HCLOUD_TOKEN="<your-hcloud-token>"
+terraform init
+terraform apply
+```
+
+Then point your DNS at `module.rune.ipv4_address` and SSH in to
+bootstrap, or set `bootstrap = true` to do it automatically.
+
+## Examples
+
+| Path | What it shows |
+|---|---|
+| [`examples/minimal`](./examples/minimal) | Single worker node, no TLS. |
+| [`examples/edge-with-tls`](./examples/edge-with-tls) | Edge node with ACME-managed TLS. |
+| [`examples/with-bootstrap`](./examples/with-bootstrap) | Edge + automated `rune admin bootstrap`. |
+
+## Hetzner Cloud volumes
+
+The matching `hcloud-volume` storage driver (in the Rune binary)
+provisions and attaches Hetzner Cloud Block Storage volumes. The
+driver resolves Rune nodes to Hetzner servers via
+`GET /v1/servers?name=<hostname>`, so **the node's OS hostname must
+equal the Hetzner server name** (`var.name`, default
+`rune-<environment>`). This module sets it for you on first boot
+via cloud-init; only break it by explicitly running
+`hostnamectl set-hostname` to something Hetzner doesn't know.
+
+To use it, after the node is up:
+
+```bash
+rune create secret hcloud-api-token \
+  --from-literal=token=<your-hcloud-token> \
+  -n shared
+
+cat <<'EOF' | rune cast -
+storageClass:
+  name: hcloud-volumes-nbg1
+  driver: hcloud-volume
+  parameters:
+    location: nbg1
+    fsType: ext4
+    apiToken: secret:hcloud-api-token.shared.rune/token
+EOF
+```
+
+Notes:
+- Hetzner Cloud volumes are **location-pinned** — create one
+  StorageClass per location for multi-location clusters and use
+  `allowedTopologies` to keep claims targeted.
+- Hetzner does **not support volume snapshots**; the driver
+  advertises `Capabilities.Snapshots = false`, so
+  `rune snapshot create / restore` against an `hcloud-volume`
+  class is rejected at cast time.
+- Expand is **offline only** — the volume must be unbound before
+  `rune volume resize` succeeds.
+
+See the [persistent storage guide](https://docs.runestack.io/guides/persistent-storage/)
+for the full operator walk-through.
+
+## After `terraform apply`
+
+If you set `bootstrap = true`, you're done — paste the
+`rune_login_command` output. Otherwise:
+
+```bash
+ssh root@$(terraform output -raw ipv4_address) \
+  'rune admin bootstrap --out-file /tmp/rune-admin.token'
+
+scp root@$(terraform output -raw ipv4_address):/tmp/rune-admin.token \
+  ./rune-admin.token
+
+rune login dev \
+  --server $(terraform output -raw grpc_endpoint) \
+  --token-file ./rune-admin.token
+```
+
+## Cloud-init is at-most-once
+
+Cloud-init runs **only on first boot**. Changing `var.rune_version`
+or any value rendered into `runefile.toml` after the server exists
+will NOT take effect on the running server. To prevent accidental
+data loss, the server has `lifecycle { ignore_changes = [user_data] }`
+in [`main.tf`](main.tf) — bumping `var.rune_version` advances the
+variable in code without triggering a destroy/recreate. Existing
+servers are upgraded out-of-band; new servers created from scratch
+still pick up the current value.
+
+### Upgrade paths
+
+| Scenario | Path |
+| --- | --- |
+| Routine version bump on an existing server | Run [`scripts/upgrade-server.sh`](https://github.com/runestack/rune/blob/main/scripts/upgrade-server.sh) over SSH on the server. It swaps the binaries, re-applies `cap_net_bind_service`, restarts `runed`, and rolls back automatically on failure. Then bump `var.rune_version` in code so new servers start at the same version. |
+| Force a fresh server on a new version | `terraform apply -replace=module.rune.hcloud_server.this` — bypasses `ignore_changes` and recreates. **Wipes** `/var/lib/rune` (KEK, BadgerDB store) and any host-local volumes. Hetzner Cloud volumes provisioned via `hcloud-volume` survive; see [Hetzner Cloud volumes](#hetzner-cloud-volumes). |
+| Re-render `runefile.toml` only | Out-of-band: edit `/etc/rune/runefile.toml` on the host and `systemctl reload runed`. |
+
+## Bootstrap: re-rotate
+
+```bash
+terraform apply -replace=module.rune.null_resource.bootstrap[0]
+```
+
+This re-runs the SSH bootstrap and overwrites the local token file.
+
+## Compatibility
+
+- Terraform `>= 1.5.0`
+- `hetznercloud/hcloud` provider `>= 1.45, < 2.0`
+- Ubuntu 24.04 LTS (older releases may work; not supported)
+- The `hcloud-volume` driver requires Rune `>= v0.0.1-dev.46`.
+
+## Related modules
+
+| Cloud | Module |
+|---|---|
+| DigitalOcean | [`runestack/rune/digitalocean`](https://github.com/runestack/terraform-digitalocean-rune) |
+| Hetzner Cloud | This repo |
+| AWS | `runestack/rune/aws` *(planned)* |
+| GCP | `runestack/rune/google` *(planned)* |
+| Azure | `runestack/rune/azurerm` *(planned)* |
+
+## Contributing
+
+Issues and PRs welcome. Please run `terraform fmt -recursive` and
+`terraform validate` (in the root and each `examples/*` directory)
+before opening a PR; CI will block otherwise.
+
+## License
+
+MIT — see [LICENSE](./LICENSE).
