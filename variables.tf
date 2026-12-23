@@ -113,8 +113,8 @@ variable "extra_inbound_tcp_ports" {
 
 variable "rune_version" {
   type        = string
-  description = "Rune release tag passed to install-server.sh on first boot (e.g. 'v0.0.1-dev.46'). The server ignores user_data changes after creation (see lifecycle block in main.tf), so bumping this variable affects fresh servers only — for in-place upgrades on an existing server, run scripts/upgrade-server.sh from the rune repo over SSH."
-  default     = "v0.0.1-dev.46"
+  description = "Rune release to install on first boot, as a full tag, v0.0.1-dev.153 or newer. The installer comes from the same tag. The server ignores user data changes after creation (see lifecycle block in main.tf), so changing this affects new servers only; to upgrade an existing server, run that release's scripts/upgrade-server.sh on it."
+  default     = "v0.0.1-dev.153"
 }
 
 # ---------------------------------------------------------------

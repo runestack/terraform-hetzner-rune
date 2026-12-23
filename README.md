@@ -11,9 +11,9 @@ optional one-shot admin bootstrap.
 
 - **Single-server** provisioning with sensible defaults
   (Ubuntu 24.04, `cx22`, `nbg1`).
-- **Cloud-init** runs the upstream `install-server.sh`, pins to a
-  specific `runed` version, and writes a templated
-  `runefile.toml`.
+- **Cloud-init** writes a templated `runefile.toml`, then runs
+  `install-server.sh` from the tag in `var.rune_version`, which
+  installs that release.
 - **Edge or worker** role via `var.node_role`. Edge nodes bind
   :80/:443, open them in the firewall, and run the ACME
   orchestrator for `tls.mode = auto` services.
@@ -131,13 +131,17 @@ variable in code without triggering a destroy/recreate. Existing
 servers are upgraded out-of-band; new servers created from scratch
 still pick up the current value.
 
+So a new version of this module, or a new `rune_version`, changes nothing
+on servers that already exist: they keep running the release they were
+created with until you upgrade them.
+
 ### Upgrade paths
 
 | Scenario | Path |
 | --- | --- |
-| Routine version bump on an existing server | Run [`scripts/upgrade-server.sh`](https://github.com/runestack/rune/blob/main/scripts/upgrade-server.sh) over SSH on the server. It swaps the binaries, re-applies `cap_net_bind_service`, restarts `runed`, and rolls back automatically on failure. Then bump `var.rune_version` in code so new servers start at the same version. |
+| Routine version bump on an existing server | On the server, run the new release's `upgrade-server.sh`, e.g. `curl -fsSL https://raw.githubusercontent.com/runestack/rune/refs/tags/v0.0.1-dev.153/scripts/upgrade-server.sh \| sudo bash -s -- --version v0.0.1-dev.153`. It swaps the binaries, restarts `runed`, and rolls back automatically on failure. Then set `var.rune_version` to the same release, so new servers start there too. |
 | Force a fresh server on a new version | `terraform apply -replace=module.rune.hcloud_server.this` — bypasses `ignore_changes` and recreates. **Wipes** `/var/lib/rune` (KEK, BadgerDB store) and any host-local volumes. Hetzner Cloud volumes provisioned via `hcloud-volume` survive; see [Hetzner Cloud volumes](#hetzner-cloud-volumes). |
-| Re-render `runefile.toml` only | Out-of-band: edit `/etc/rune/runefile.toml` on the host and `systemctl reload runed`. |
+| Re-render `runefile.toml` only | Out-of-band: edit `/etc/rune/runefile.toml` on the host and `systemctl restart runed`. |
 
 ## Bootstrap: re-rotate
 
