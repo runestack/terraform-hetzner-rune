@@ -67,8 +67,7 @@ resource "hcloud_server" "this" {
   name        = local.name
   image       = var.image
   server_type = var.server_type
-  location    = var.datacenter == "" ? var.location : null
-  datacenter  = var.datacenter != "" ? var.datacenter : null
+  location    = var.location
   ssh_keys    = var.ssh_keys
   backups     = var.enable_backups
   user_data   = local.user_data

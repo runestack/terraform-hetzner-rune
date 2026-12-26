@@ -178,9 +178,8 @@ Or start over with a new server, as long as there is nothing on this one yet:
 created aren't in Terraform's state. They stay, and cost money until you delete
 them. The admin token file on your machine stays too, and is of no more use.
 
-Changing `location` or `datacenter` deletes the same data, because Terraform
-then replaces the server. Before you apply, look for `must be replaced` in the
-plan.
+Changing `location` deletes the same data, because Terraform then replaces the
+server. Before you apply, look for `must be replaced` in the plan.
 
 ## Replace the admin token
 

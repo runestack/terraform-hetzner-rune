@@ -29,14 +29,8 @@ variable "environment" {
 
 variable "location" {
   type        = string
-  description = "Hetzner Cloud location (e.g. 'nbg1', 'fsn1', 'hel1', 'ash', 'hil', 'sin'). Mutually exclusive with var.datacenter."
+  description = "Hetzner Cloud location (e.g. 'nbg1', 'fsn1', 'hel1', 'ash', 'hil', 'sin')."
   default     = "nbg1"
-}
-
-variable "datacenter" {
-  type        = string
-  description = "Hetzner Cloud datacenter (e.g. 'nbg1-dc3'). When set, overrides var.location. Most users want location."
-  default     = ""
 }
 
 variable "server_type" {
