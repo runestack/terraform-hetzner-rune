@@ -69,8 +69,16 @@ driver resolves Rune nodes to Hetzner servers via
 `GET /v1/servers?name=<hostname>`, so **the node's OS hostname must
 equal the Hetzner server name** (`var.name`, default
 `rune-<environment>`). This module sets it for you on first boot
-via cloud-init; only break it by explicitly running
-`hostnamectl set-hostname` to something Hetzner doesn't know.
+via cloud-init.
+
+A later change of `name`, or of `environment` while `name` is empty, renames the
+server but not its hostname, and Rune can't attach volumes anymore. So change the
+hostname with it, on the server:
+
+```bash
+hostnamectl set-hostname <new-name>
+systemctl restart runed
+```
 
 To use it, after the node is up:
 
