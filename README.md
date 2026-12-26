@@ -137,7 +137,7 @@ Then go to the `http_endpoint` output, `http://127.0.0.1:7861`.
 Cloud-init runs **only on first boot**. Changing `var.rune_version`
 or any value rendered into `runefile.toml` after the server exists
 will NOT take effect on the running server. To prevent accidental
-data loss, the server has `lifecycle { ignore_changes = [user_data] }`
+data loss, the server has `lifecycle { ignore_changes = [user_data, ssh_keys, image] }`
 in [`main.tf`](main.tf) — bumping `var.rune_version` advances the
 variable in code without triggering a destroy/recreate. Existing
 servers are upgraded out-of-band; new servers created from scratch
@@ -146,6 +146,9 @@ still pick up the current value.
 So a new version of this module, or a new `rune_version`, changes nothing
 on servers that already exist: they keep running the release they were
 created with until you upgrade them.
+
+A changed `ssh_keys` or `image` only affects new servers too. To change the SSH
+keys of a server that exists, edit `/root/.ssh/authorized_keys` on it.
 
 ### Upgrade paths
 
@@ -174,6 +177,10 @@ Or start over with a new server, as long as there is nothing on this one yet:
 (KEK, BadgerDB store) and all host-local volumes. Hetzner Cloud volumes that Rune
 created aren't in Terraform's state. They stay, and cost money until you delete
 them. The admin token file on your machine stays too, and is of no more use.
+
+Changing `location` or `datacenter` deletes the same data, because Terraform
+then replaces the server. Before you apply, look for `must be replaced` in the
+plan.
 
 ## Replace the admin token
 

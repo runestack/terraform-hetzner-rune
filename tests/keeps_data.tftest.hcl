@@ -1,5 +1,5 @@
 # ignore_changes keeps Terraform from replacing a server, and with it all data on
-# it, when only what the first boot runs has changed.
+# it, when the version, the SSH key or the image changes.
 #
 # A mocked provider never plans a replacement, so these compare the values that
 # would cause one. A comparison of the server's id would always pass.
@@ -21,10 +21,12 @@ variables {
 run "first_apply" {
 }
 
-run "a_new_version_keeps_the_server" {
+run "a_new_version_key_and_image_keep_the_server" {
   command = plan
   variables {
     rune_version = "v0.0.1-dev.154"
+    ssh_keys     = ["2"]
+    image        = "image-2"
   }
   assert {
     condition     = strcontains(local.user_data, "v0.0.1-dev.154")
@@ -33,5 +35,13 @@ run "a_new_version_keeps_the_server" {
   assert {
     condition     = strcontains(hcloud_server.this.user_data, "v0.0.1-dev.153") && !strcontains(hcloud_server.this.user_data, "v0.0.1-dev.154")
     error_message = "New user data would replace the server."
+  }
+  assert {
+    condition     = join(",", hcloud_server.this.ssh_keys) == "1"
+    error_message = "A new SSH key would replace the server."
+  }
+  assert {
+    condition     = hcloud_server.this.image == "ubuntu-24.04"
+    error_message = "A new image would replace the server."
   }
 }
