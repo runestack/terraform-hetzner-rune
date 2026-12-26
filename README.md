@@ -29,7 +29,7 @@ optional one-shot admin bootstrap.
 
 ```hcl
 module "rune" {
-  source  = "runestack/rune/hcloud"
+  source  = "runestack/rune/hetzner"
   version = "0.0.1"
 
   ssh_keys = ["my-laptop"]
