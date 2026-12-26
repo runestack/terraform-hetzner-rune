@@ -120,6 +120,18 @@ rune login dev \
   --token-file ./rune-admin.token
 ```
 
+## Dashboard
+
+Without TLS, which this module has no option for yet, runed serves the dashboard and
+the HTTP API on the server's own `127.0.0.1` only. To open them from your
+machine, start an SSH tunnel:
+
+```bash
+ssh -N -L 7861:127.0.0.1:7861 root@$(terraform output -raw ipv4_address)
+```
+
+Then go to the `http_endpoint` output, `http://127.0.0.1:7861`.
+
 ## Cloud-init is at-most-once
 
 Cloud-init runs **only on first boot**. Changing `var.rune_version`
