@@ -35,8 +35,8 @@ variable "location" {
 
 variable "server_type" {
   type        = string
-  description = "Hetzner Cloud server type. Edge nodes terminating ACME-signed traffic should be at least cx22 (2 vCPU / 4 GB)."
-  default     = "cx22"
+  description = "Hetzner Cloud server type. Edge nodes terminating ACME-signed traffic should be at least cx23 (2 vCPU / 4 GB)."
+  default     = "cx23"
 }
 
 variable "image" {

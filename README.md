@@ -10,7 +10,8 @@ optional one-shot admin bootstrap.
 ## Features
 
 - **Single-server** provisioning with sensible defaults
-  (Ubuntu 24.04, `cx22`, `nbg1`).
+  (Ubuntu 24.04, `cx23`, `nbg1`). When Hetzner has none of that size
+  left, set another `server_type` or `location`.
 - **Cloud-init** writes a templated `runefile.toml`, then runs
   `install-server.sh` from the tag in `var.rune_version`, which
   installs that release.
