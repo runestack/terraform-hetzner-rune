@@ -29,8 +29,8 @@ output "grpc_endpoint" {
 }
 
 output "http_endpoint" {
-  description = "rune HTTP API base URL."
-  value       = "http://${hcloud_server.this.ipv4_address}:${var.http_port}"
+  description = "URL of the dashboard and the HTTP API. runed serves them on the server's own 127.0.0.1 only: open an SSH tunnel first (see Dashboard in the README)."
+  value       = "http://127.0.0.1:${var.http_port}"
 }
 
 output "firewall_id" {

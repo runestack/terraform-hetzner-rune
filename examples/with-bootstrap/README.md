@@ -8,7 +8,8 @@ export TF_VAR_ssh_private_key="$(cat ~/.ssh/id_ed25519)"
 
 # Optional: also store GHCR credentials as an encrypted Rune Secret.
 export TF_VAR_ghcr_username="my-github-user"
-export TF_VAR_ghcr_pat="$(gh auth token)"
+# Use a token that can do nothing but read packages (scope read:packages).
+export TF_VAR_ghcr_pat="<read-only-token>"
 
 terraform init
 terraform apply
@@ -40,16 +41,25 @@ in the `system` namespace, encrypts it under the per-secret DEK,
 and uses it for image pulls. No PAT is ever written to the
 runefile itself.
 
-To rotate the PAT, re-apply with a new `TF_VAR_ghcr_pat` and
-`systemctl restart runed` on the host. See the equivalent
-DigitalOcean example for the long-form discussion.
-
-## Re-bootstrap
-
-If you need to rotate the admin token, taint and re-apply:
+The credentials reach the server in its user data, which isn't secret:
+services on the server can read it. So use a token that can only read packages,
+not your own login. To keep it out of user data altogether, create the secret
+yourself after the first login, and set only `from_secret` in
+`docker_registries`:
 
 ```bash
-terraform apply -replace=module.rune.null_resource.bootstrap[0]
+rune create secret ghcr-credentials -n system \
+  --from-literal=username=my-github-user --from-literal=password=<read-only-token>
 ```
 
-This re-runs the SSH bootstrap and overwrites the local token file.
+Then run `systemctl restart runed` on the server: it looks the secret up when it starts.
+
+To rotate the token, change `GHCR_PAT` in `/etc/rune/runed.env` on the
+server and run `systemctl restart runed`. A new `TF_VAR_ghcr_pat` alone only
+affects new servers, because the module ignores changed user data.
+
+## Replace the admin token
+
+Don't use `-replace` on the bootstrap step for this: a server bootstraps only
+once, so the apply would fail. See
+[Replace the admin token](../../README.md#replace-the-admin-token).

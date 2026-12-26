@@ -16,13 +16,20 @@
 locals {
   bootstrap_context = var.bootstrap_context_name != "" ? var.bootstrap_context_name : local.name
 
+  # Single quotes only where the shell needs them, so that the command also
+  # works as $(terraform output -raw rune_login_command).
+  rune_login_args = [
+    for a in [local.bootstrap_context, abspath(var.bootstrap_token_path), var.bootstrap_namespace] :
+    can(regex("^[A-Za-z0-9_./:@%+=,-]+$", a)) ? a : "'${replace(a, "'", "'\\''")}'"
+  ]
+
   rune_login_command = format(
     "rune login %s --server %s:%d --token-file %s --default-namespace %s",
-    local.bootstrap_context,
+    local.rune_login_args[0],
     hcloud_server.this.ipv4_address,
     var.grpc_port,
-    abspath(var.bootstrap_token_path),
-    var.bootstrap_namespace,
+    local.rune_login_args[1],
+    local.rune_login_args[2],
   )
 }
 
@@ -84,10 +91,19 @@ resource "null_resource" "bootstrap" {
         sleep 5
       done
 
-      # 3) bootstrap (idempotent: fails fast if already bootstrapped,
-      #    in which case the operator should run with bootstrap=false)
-      ssh "$${ssh_opts[@]}" "$SSH_USER@$SERVER_IP" \
-        'rune admin bootstrap --out-file /tmp/rune-admin.token'
+      # The CLI on the server connects to grpc_port. Nothing in this file is secret.
+      ssh "$${ssh_opts[@]}" "$SSH_USER@$SERVER_IP" 'cat > /tmp/rune-cli.yaml' <<< \
+        "{current-context: local, contexts: {local: {server: 'localhost:$GRPC_PORT'}}}"
+
+      # 3) bootstrap. runed creates the first token only once.
+      if ! ssh "$${ssh_opts[@]}" "$SSH_USER@$SERVER_IP" \
+        'rune admin bootstrap --out-file /tmp/rune-admin.token --config /tmp/rune-cli.yaml'; then
+        echo "The bootstrap failed. If the cluster is already bootstrapped, the token exists: look for it" >&2
+        echo "at $TOKEN_LOCAL_PATH here, or at /tmp/rune-admin.token on the server." >&2
+        echo "Keep it, and stop Terraform from trying again (rune is the name of your module block):" >&2
+        echo "  terraform untaint 'module.rune.null_resource.bootstrap[0]'" >&2
+        exit 1
+      fi
 
       # 4) copy token down + lock it down
       mkdir -p "$(dirname "$TOKEN_LOCAL_PATH")"
