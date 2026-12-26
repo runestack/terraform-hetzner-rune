@@ -44,12 +44,8 @@ To rotate the PAT, re-apply with a new `TF_VAR_ghcr_pat` and
 `systemctl restart runed` on the host. See the equivalent
 DigitalOcean example for the long-form discussion.
 
-## Re-bootstrap
+## Replace the admin token
 
-If you need to rotate the admin token, taint and re-apply:
-
-```bash
-terraform apply -replace=module.rune.null_resource.bootstrap[0]
-```
-
-This re-runs the SSH bootstrap and overwrites the local token file.
+Don't use `-replace` on the bootstrap step for this: a server bootstraps only
+once, so the apply would fail. See
+[Replace the admin token](../../README.md#replace-the-admin-token).

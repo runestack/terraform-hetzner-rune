@@ -155,13 +155,27 @@ created with until you upgrade them.
 | Force a fresh server on a new version | `terraform apply -replace=module.rune.hcloud_server.this` — bypasses `ignore_changes` and recreates. **Wipes** `/var/lib/rune` (KEK, BadgerDB store) and any host-local volumes. Hetzner Cloud volumes provisioned via `hcloud-volume` survive; see [Hetzner Cloud volumes](#hetzner-cloud-volumes). |
 | Re-render `runefile.toml` only | Out-of-band: edit `/etc/rune/runefile.toml` on the host and `systemctl restart runed`. |
 
-## Bootstrap: re-rotate
+## Replace the admin token
+
+Bootstrapping works once per server: `rune admin bootstrap` refuses while an
+admin token exists. So `terraform apply -replace` of the bootstrap step fails
+on a server that stays. Create a new token with the current one instead:
 
 ```bash
-terraform apply -replace=module.rune.null_resource.bootstrap[0]
+rune admin token create --name admin-2 --subject-id root \
+  --out-file ./new-admin.token
+rune login dev --server $(terraform output -raw grpc_endpoint) \
+  --token-file ./new-admin.token
+rune admin token list --json   # the "id" of the old one, bootstrap-admin-...
+rune admin token revoke --id <id>
 ```
 
-This re-runs the SSH bootstrap and overwrites the local token file.
+If you already ran the `-replace`, every apply now repeats the step and fails.
+Stop that with:
+
+```bash
+terraform untaint 'module.rune.null_resource.bootstrap[0]'
+```
 
 ## Compatibility
 
