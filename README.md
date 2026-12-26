@@ -155,6 +155,26 @@ created with until you upgrade them.
 | Force a fresh server on a new version | `terraform apply -replace=module.rune.hcloud_server.this` — bypasses `ignore_changes` and recreates. **Wipes** `/var/lib/rune` (KEK, BadgerDB store) and any host-local volumes. Hetzner Cloud volumes provisioned via `hcloud-volume` survive; see [Hetzner Cloud volumes](#hetzner-cloud-volumes). |
 | Re-render `runefile.toml` only | Out-of-band: edit `/etc/rune/runefile.toml` on the host and `systemctl restart runed`. |
 
+## If the first boot fails
+
+The log is `/var/log/user-data.log` on the server. cloud-init doesn't run its
+script again, so neither a restart nor another `terraform apply` repairs it. Fix
+the cause, then run the script yourself:
+
+```bash
+bash /var/lib/cloud/instance/scripts/part-001
+```
+
+Or start over with a new server, as long as there is nothing on this one yet:
+`terraform apply -replace=module.rune.hcloud_server.this`.
+
+## Delete the server
+
+`terraform destroy` deletes the server with everything on its disk: `/var/lib/rune`
+(KEK, BadgerDB store) and all host-local volumes. Hetzner Cloud volumes that Rune
+created aren't in Terraform's state. They stay, and cost money until you delete
+them. The admin token file on your machine stays too, and is of no more use.
+
 ## Replace the admin token
 
 Bootstrapping works once per server: `rune admin bootstrap` refuses while an
